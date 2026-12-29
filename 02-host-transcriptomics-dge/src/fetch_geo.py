@@ -21,7 +21,7 @@ logger = setup_logger("fetch_geo")
 COHORTS = {
     "GSE10334": {"expected_n": 247, "expected_patients": 90, "role": "Discovery (Train/CV)"},
     "GSE16134": {"expected_n": 310, "expected_patients": 120, "role": "Expanded Cohort (Pre-Dedup)"},
-    "GSE23586": {"expected_n": 6, "expected_patients": 6, "role": "Independent Cross-Lab Test"},
+    "GSE23586": {"expected_n": 6, "expected_patients": 3, "role": "Independent Cross-Lab Test"},
 }
 
 
@@ -41,12 +41,23 @@ def extract_label(gsm) -> int:
 
 
 def extract_patient_id(gsm, gse_id: str, gsm_id: str) -> str:
-    """Extract canonical patient ID (e.g., 'P1') from GEO title/characteristics."""
-    fields = gsm.metadata.get("title", []) + gsm.metadata.get("characteristics_ch1", [])
+    """Extract canonical patient ID from GEO title, source_name, or characteristics."""
+    fields = (
+        gsm.metadata.get("title", [])
+        + gsm.metadata.get("source_name_ch1", [])
+        + gsm.metadata.get("characteristics_ch1", [])
+    )
     text = " ".join(fields)
-    match = re.search(r"patient\s+(\d+)", text, re.IGNORECASE)
-    if match:
-        return f"P{int(match.group(1))}"
+    if gse_id == "GSE23586":
+        match = re.search(r"CP(\d+)", text, re.IGNORECASE) or re.search(
+            r"patients?\s*(\d+)", text, re.IGNORECASE
+        )
+        if match:
+            return f"GSE23586_P{int(match.group(1))}"
+    else:
+        match = re.search(r"patients?\s*(\d+)", text, re.IGNORECASE)
+        if match:
+            return f"P{int(match.group(1))}"
     return f"{gse_id}_{gsm_id}"
 
 

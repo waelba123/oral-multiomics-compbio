@@ -5,22 +5,18 @@ Design & Safeguards:
     - Discovery CV: 5-fold StratifiedGroupKFold grouped by patient_id (90 patients, 247 biopsies)
       with inside-fold patient-blocked DGE (top 200 genes) and training-only StandardScaler.
     - Same-Center Holdout (GSE16134): Excludes all 90 GSE10334 patients by exact Patient ID,
-      retaining only unseen patients (expected n=63 from 30 new patients), plus a secondary
-      full-transcriptome correlation audit.
-    - Cross-Lab Exploratory Test (GSE23586, n=6): Independent Osaka University cohort.
-      LIMITATION: Per-cohort z-scoring is transductive (uses the test cohort's mean/SD and
-      implicitly assumes a similar class mix); n=6 is exploratory only.
-    - Integrity vs. Performance: Integrity gates check patient isolation, correlation audit,
-      inside-loop 100x label-shuffle target-alignment sanity, and saved artifacts. Model
-      metrics (AUC with bootstrap 95% CI, Balanced Accuracy, Macro-F1, MCC) are reported
-      neutrally without performance pass/fail gates.
+      retaining 30 unseen patients (n=66: 6 healthy, 60 diseased), with 1,000x patient-clustered
+      bootstrap 95% CIs for ROC-AUC and explicit healthy/diseased hit counts.
+    - Cross-Lab Exploratory Test (GSE23586, n=6 from 3 paired patients): Independent Osaka
+      University cohort. LIMITATION: Per-cohort z-scoring is transductive (uses the test cohort's
+      mean/SD and implicitly assumes a similar class mix); 3 patients (n=6) is exploratory only.
 """
 
 import json
 import random
 import sys
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import matplotlib
 matplotlib.use("Agg")
@@ -167,30 +163,46 @@ def train_pytorch_mlp(
 
 
 def bootstrap_auc_ci(
-    y_true: np.ndarray, probs: np.ndarray, n_boot: int = 1000, seed: int = SEED
+    y_true: np.ndarray,
+    probs: np.ndarray,
+    patient_ids: np.ndarray,
+    n_boot: int = 1000,
+    seed: int = SEED,
 ) -> Tuple[float, float]:
-    """Non-parametric 95% bootstrap confidence interval for ROC-AUC."""
+    """Patient-clustered 95% bootstrap confidence interval for ROC-AUC."""
     rng = np.random.default_rng(seed)
-    n = len(y_true)
+    uniq_patients = np.unique(patient_ids)
+    patient_to_idx = {pid: np.where(patient_ids == pid)[0] for pid in uniq_patients}
+    n_patients = len(uniq_patients)
+
     aucs: List[float] = []
     for _ in range(n_boot):
-        idx = rng.integers(0, n, size=n)
+        sampled_pids = rng.choice(uniq_patients, size=n_patients, replace=True)
+        idx = np.concatenate([patient_to_idx[pid] for pid in sampled_pids])
         if len(np.unique(y_true[idx])) < 2:
             continue
         aucs.append(float(roc_auc_score(y_true[idx], probs[idx])))
     return float(np.percentile(aucs, 2.5)), float(np.percentile(aucs, 97.5))
 
 
-def evaluate_predictions(y_true: np.ndarray, probs: np.ndarray, with_ci: bool = False) -> Dict[str, float]:
+def evaluate_predictions(
+    y_true: np.ndarray, probs: np.ndarray, patient_ids: Optional[np.ndarray] = None
+) -> Dict[str, float]:
     preds = (probs >= 0.5).astype(int)
-    out = {
+    healthy_mask = y_true == 0
+    disease_mask = y_true == 1
+    out: Dict[str, float] = {
         "roc_auc": float(roc_auc_score(y_true, probs)),
         "balanced_acc": float(balanced_accuracy_score(y_true, preds)),
         "macro_f1": float(f1_score(y_true, preds, average="macro")),
         "mcc": float(matthews_corrcoef(y_true, preds)),
+        "healthy_correct": int(((preds == 0) & healthy_mask).sum()),
+        "healthy_total": int(healthy_mask.sum()),
+        "disease_correct": int(((preds == 1) & disease_mask).sum()),
+        "disease_total": int(disease_mask.sum()),
     }
-    if with_ci:
-        ci_lo, ci_hi = bootstrap_auc_ci(y_true, probs)
+    if patient_ids is not None:
+        ci_lo, ci_hi = bootstrap_auc_ci(y_true, probs, patient_ids)
         out["auc_ci_low"] = ci_lo
         out["auc_ci_high"] = ci_hi
     return out
@@ -240,6 +252,7 @@ def load_and_audit_data():
         "gse16134_max_r_before": max_corr_before,
         "gse16134_max_r_after": max_corr_after,
         "gse23586_n": int(len(m_ind)),
+        "gse23586_patients": int(m_ind["patient_id"].nunique()),
         "gse23586_max_r_vs_train": max_corr_ind,
     }
 
@@ -249,6 +262,7 @@ def load_and_audit_data():
         m_tr["patient_id"].values,
         X_ho_clean.values,
         m_ho_clean["label"].values,
+        m_ho_clean["patient_id"].values,
         X_ind_df.values,
         m_ind["label"].values,
         all_genes,
@@ -256,7 +270,7 @@ def load_and_audit_data():
     )
 
 
-def run_benchmark(X_tr, y_tr, p_tr, X_ho, y_ho, X_ind, y_ind, all_genes):
+def run_benchmark(X_tr, y_tr, p_tr, X_ho, y_ho, p_ho, X_ind, y_ind, all_genes):
     """Run patient-grouped 5-fold CV and evaluate on unseen GSE16134 + exploratory GSE23586."""
     sgkf = StratifiedGroupKFold(n_splits=N_CV_FOLDS, shuffle=True, random_state=SEED)
     cv_scores: Dict[str, List[float]] = {"LASSO (L1)": [], "XGBoost": [], "PyTorch MLP": []}
@@ -301,7 +315,6 @@ def run_benchmark(X_tr, y_tr, p_tr, X_ho, y_ho, X_ind, y_ind, all_genes):
     X_ho_s = scaler_tr.transform(X_ho[:, final_top_idx])
 
     # Transductive per-cohort z-scoring on GSE23586 to align cross-lab batch offset
-    # (Limitation: uses test cohort mean/SD and assumes a similar class mix)
     X_ind_s = StandardScaler().fit_transform(X_ind[:, final_top_idx])
 
     lasso_final = LogisticRegression(
@@ -331,8 +344,8 @@ def run_benchmark(X_tr, y_tr, p_tr, X_ho, y_ho, X_ind, y_ind, all_genes):
 
     summary: Dict[str, Dict[str, float]] = {}
     for name in ["LASSO (L1)", "XGBoost", "PyTorch MLP"]:
-        ho_m = evaluate_predictions(y_ho, ho_probs[name], with_ci=True)
-        ind_m = evaluate_predictions(y_ind, ind_probs[name], with_ci=False)
+        ho_m = evaluate_predictions(y_ho, ho_probs[name], patient_ids=p_ho)
+        ind_m = evaluate_predictions(y_ind, ind_probs[name], patient_ids=None)
         summary[name] = {
             "cv_roc_auc_mean": float(np.mean(cv_scores[name])),
             "cv_roc_auc_std": float(np.std(cv_scores[name])),
@@ -342,6 +355,10 @@ def run_benchmark(X_tr, y_tr, p_tr, X_ho, y_ho, X_ind, y_ind, all_genes):
             "holdout_balanced_acc": ho_m["balanced_acc"],
             "holdout_macro_f1": ho_m["macro_f1"],
             "holdout_mcc": ho_m["mcc"],
+            "holdout_healthy_correct": ho_m["healthy_correct"],
+            "holdout_healthy_total": ho_m["healthy_total"],
+            "holdout_disease_correct": ho_m["disease_correct"],
+            "holdout_disease_total": ho_m["disease_total"],
             "indep_roc_auc": ind_m["roc_auc"],
             "indep_balanced_acc": ind_m["balanced_acc"],
         }
@@ -353,7 +370,6 @@ def run_benchmark(X_tr, y_tr, p_tr, X_ho, y_ho, X_ind, y_ind, all_genes):
     panel_df = panel_df.sort_values("abs_weight", ascending=False).drop(columns=["abs_weight"]).reset_index(drop=True)
     panel_df.to_csv(RESULTS_DIR / "biomarker_panel_genes.csv", index=False)
 
-    # Inside-loop label-shuffle sanity check (re-selects genes on permuted training labels)
     logger.info(f"Running {N_PERMUTATIONS}-iteration inside-loop label-shuffle sanity check...")
     rng = np.random.default_rng(SEED)
     null_aucs: List[float] = []
@@ -382,7 +398,7 @@ def plot_roc_comparison(y_ho: np.ndarray, ho_probs: Dict[str, np.ndarray], summa
         m = summary[name]
         ax.plot(
             fpr, tpr, lw=2.2, color=palette[name],
-            label=f"{name} (AUC = {m['holdout_roc_auc']:.3f}, 95% CI [{m['holdout_auc_ci_low']:.2f}, {m['holdout_auc_ci_high']:.2f}])",
+            label=f"{name} (AUC = {m['holdout_roc_auc']:.3f}, 95% cluster CI [{m['holdout_auc_ci_low']:.2f}, {m['holdout_auc_ci_high']:.2f}])",
         )
 
     ax.plot([0, 1], [0, 1], linestyle="--", color="#888888", lw=1.2, label="Random Chance (AUC = 0.500)")
@@ -392,7 +408,7 @@ def plot_roc_comparison(y_ho: np.ndarray, ho_probs: Dict[str, np.ndarray], summa
     )
     ax.set_xlabel("False Positive Rate (1 - Specificity)", fontsize=10)
     ax.set_ylabel("True Positive Rate (Sensitivity)", fontsize=10)
-    ax.legend(loc="lower right", frameon=True, facecolor="white", fontsize=8.5)
+    ax.legend(loc="lower right", frameon=True, facecolor="white", fontsize=8.2)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
@@ -427,9 +443,9 @@ def plot_biomarker_panel(panel_df: pd.DataFrame) -> Path:
 def run_report(audit, summary, panel_df, null_stats, cv_patient_leakage, roc_path, panel_path) -> bool:
     lines = [
         "",
-        "=" * 86,
-        "                 INTEGRITY GATES & 3-TIER PERFORMANCE REPORT",
-        "=" * 86,
+        "=" * 94,
+        "                      INTEGRITY GATES & 3-TIER PERFORMANCE REPORT",
+        "=" * 94,
         "--- Pipeline Integrity Gates (Data Isolation & Sanity Checks Only) ---",
     ]
     all_passed = True
@@ -451,9 +467,14 @@ def run_report(audit, summary, panel_df, null_stats, cv_patient_leakage, roc_pat
         f"({audit['gse16134_unseen_patients']} unseen patients: H={audit['gse16134_unseen_healthy']}, P={audit['gse16134_unseen_disease']})",
     )
     check(
+        "GSE23586 paired patients",
+        audit["gse23586_patients"] == 3,
+        f"n={audit['gse23586_n']} biopsies across {audit['gse23586_patients']} paired patients | Max r vs train = {audit['gse23586_max_r_vs_train']:.4f}",
+    )
+    check(
         "Secondary correlation audit",
         audit["gse16134_max_r_after"] < DUP_CORR_THRESH and audit["gse23586_max_r_vs_train"] < DUP_CORR_THRESH,
-        f"GSE16134 max r: {audit['gse16134_max_r_before']:.4f}->{audit['gse16134_max_r_after']:.4f} | GSE23586 max r: {audit['gse23586_max_r_vs_train']:.4f}",
+        f"GSE16134 max r: {audit['gse16134_max_r_before']:.4f}->{audit['gse16134_max_r_after']:.4f}",
     )
     check(
         f"Label-shuffle sanity ({N_PERMUTATIONS}x)",
@@ -464,23 +485,23 @@ def run_report(audit, summary, panel_df, null_stats, cv_patient_leakage, roc_pat
 
     lines.extend([
         "",
-        "--- 3-Tier Performance Summary (Reported Neutrally; Not Gated as Integrity) ---",
-        f"{'Model':<12} | {'Grouped CV AUC':<16} | {'Holdout AUC [95% CI]':<24} | {'BalAcc / MacF1 / MCC':<22} | {'GSE23586 (n=6)'}",
-        "-" * 86,
+        "--- 3-Tier Performance Summary (Patient-Clustered 95% CIs; Reported Neutrally) ---",
+        f"{'Model':<12} | {'Grouped CV AUC':<16} | {'Holdout AUC [Cluster CI]':<24} | {'Healthy Hits':<12} | {'BalAcc / MacF1 / MCC'}",
+        "-" * 94,
     ])
     for name, m in summary.items():
         cv_s = f"{m['cv_roc_auc_mean']:.3f} +/- {m['cv_roc_auc_std']:.3f}"
         ho_s = f"{m['holdout_roc_auc']:.3f} [{m['holdout_auc_ci_low']:.2f}, {m['holdout_auc_ci_high']:.2f}]"
+        hit_s = f"{m['holdout_healthy_correct']}/{m['holdout_healthy_total']} (P:{m['holdout_disease_correct']}/{m['holdout_disease_total']})"
         imb_s = f"{m['holdout_balanced_acc']:.2f} / {m['holdout_macro_f1']:.2f} / {m['holdout_mcc']:.2f}"
-        ind_s = f"AUC={m['indep_roc_auc']:.2f} (Bal={m['indep_balanced_acc']:.2f})"
-        lines.append(f"{name:<12} | {cv_s:<16} | {ho_s:<24} | {imb_s:<22} | {ind_s}")
+        lines.append(f"{name:<12} | {cv_s:<16} | {ho_s:<24} | {hit_s:<12} | {imb_s}")
 
     lines.extend([
         "",
         f"LASSO Non-Zero Biomarker Panel ({len(panel_df)} genes): " + ", ".join(panel_df["gene"].head(8).tolist()),
-        "=" * 86,
+        "=" * 94,
         "INTEGRITY STATUS: " + ("ALL INTEGRITY GATES PASSED" if all_passed else "INTEGRITY CHECK FAILED"),
-        "=" * 86,
+        "=" * 94,
     ])
     logger.info("\n".join(lines))
     return all_passed
@@ -488,9 +509,9 @@ def run_report(audit, summary, panel_df, null_stats, cv_patient_leakage, roc_pat
 
 if __name__ == "__main__":
     set_seed(SEED)
-    X_tr, y_tr, p_tr, X_ho, y_ho, X_ind, y_ind, all_genes, audit = load_and_audit_data()
+    X_tr, y_tr, p_tr, X_ho, y_ho, p_ho, X_ind, y_ind, all_genes, audit = load_and_audit_data()
     summary, ho_probs, panel_df, null_stats, cv_patient_leakage = run_benchmark(
-        X_tr, y_tr, p_tr, X_ho, y_ho, X_ind, y_ind, all_genes
+        X_tr, y_tr, p_tr, X_ho, y_ho, p_ho, X_ind, y_ind, all_genes
     )
 
     with open(RESULTS_DIR / "metrics_summary.json", "w", encoding="utf-8") as f:
@@ -503,8 +524,8 @@ if __name__ == "__main__":
                 "n_lasso_genes": len(panel_df),
                 "notes": [
                     "CV uses StratifiedGroupKFold grouped by patient_id with inside-fold patient-blocked OLS DGE.",
-                    "GSE16134 holdout excludes all 90 GSE10334 patients by exact Patient ID.",
-                    "GSE23586 (n=6) uses transductive per-cohort z-scoring and is exploratory only.",
+                    "GSE16134 holdout excludes all 90 GSE10334 patients by exact Patient ID; CIs use 1000x patient-clustered bootstrap.",
+                    "GSE23586 (n=6 across 3 paired patients) uses transductive per-cohort z-scoring and is exploratory only.",
                 ],
             },
             f,

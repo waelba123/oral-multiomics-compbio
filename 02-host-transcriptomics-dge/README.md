@@ -1,10 +1,7 @@
 # Host Gingival Transcriptomics & Biomarker Discovery in Periodontitis
 
 ![Python](https://img.shields.io/badge/Python-3.15-3776AB?style=flat-square&logo=python&logoColor=white)
-![PyTorch](https://img.shields.io/badge/PyTorch-MLP-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)
-![XGBoost](https://img.shields.io/badge/XGBoost-Tabular_ML-189FDD?style=flat-square)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-LASSO_L1-F7931E?style=flat-square&logo=scikit-learn&logoColor=white)
-![Data](https://img.shields.io/badge/Data-NCBI_GEO_(GPL570)-2CA02C?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-2CA02C?style=flat-square)
 
 An end-to-end, patient-isolated computational biology pipeline for differential gene expression (DGE), background-controlled pathway enrichment, and diagnostic biomarker modeling in human periodontitis gingival tissue across three NCBI GEO cohorts (`GSE10334`, `GSE16134`, `GSE23586`).
 
@@ -16,7 +13,7 @@ An end-to-end, patient-isolated computational biology pipeline for differential 
 flowchart LR
     A["NCBI GEO Raw Data\nGPL570 (21,655 genes)"] --> B["GSE10334 Discovery\n(n = 247, 90 patients)"]
     A --> C["GSE16134 Expanded\n(n = 310, 120 patients)"]
-    A --> D["GSE23586 Japan Lab\n(n = 6, exploratory)"]
+    A --> D["GSE23586 Japan Lab\n(n = 6, 3 paired patients)"]
     B --> E["Patient-Blocked OLS DGE\n& Array-Background Enrichr"]
     C --> F["Exact Patient-ID Filter\nRemove 90 shared patients\nKeep 30 unseen (n = 66)"]
     E --> G["StratifiedGroupKFold CV\nLASSO · XGBoost · PyTorch MLP"]
@@ -33,22 +30,22 @@ flowchart LR
 
 ## 3-Tier Model Benchmark
 
-All models were trained strictly on `GSE10334` using inside-fold patient-blocked OLS selection (top 200 genes) and training-only `StandardScaler` fitting. Because the unseen holdout is heavily imbalanced (`60` diseased vs. `6` healthy), imbalance-aware metrics (**Balanced Accuracy**, **Macro-F1**, **MCC**) and **1,000× bootstrap 95% CIs** are reported alongside ROC-AUC.
+All models were trained strictly on `GSE10334` using inside-fold patient-blocked OLS selection (top 200 genes) and training-only `StandardScaler` fitting. Because the unseen holdout is heavily imbalanced (`60` diseased vs. `6` healthy), **1,000× patient-clustered bootstrap 95% CIs**, raw healthy-sample hits (`X/6`), **Balanced Accuracy**, **Macro-F1**, and **MCC** are reported alongside ROC-AUC.
 
-| Model | Grouped 5-Fold CV AUC (`GSE10334`, 90 pts) | Unseen Holdout AUC [95% CI] (`GSE16134`, 30 pts, n=66) | Holdout BalAcc / Macro-F1 / MCC | Exploratory Cross-Lab (`GSE23586`, n=6) |
-| :--- | :---: | :---: | :---: | :---: |
-| **LASSO (L1, 23 genes)** | `0.921 ± 0.059` | `0.925 [0.77, 1.00]` | `0.67 / 0.73 / 0.56` | `AUC = 1.00 (Bal = 1.00)` |
-| **XGBoost** | `0.916 ± 0.057` | `0.994 [0.97, 1.00]` | `0.58 / 0.62 / 0.39` | `AUC = 1.00 (Bal = 0.83)` |
-| **PyTorch MLP** | `0.907 ± 0.061` | `0.850 [0.54, 1.00]` | `0.89 / 0.84 / 0.69` | `AUC = 1.00 (Bal = 1.00)` |
+| Model | Grouped 5-Fold CV AUC (`GSE10334`, 90 pts) | Holdout AUC [Cluster 95% CI] (`GSE16134`, 30 pts, n=66) | Holdout Healthy / Diseased Hits (t=0.5) | Holdout BalAcc / Macro-F1 / MCC | Exploratory Cross-Lab (`GSE23586`, 3 pts, n=6) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **LASSO (L1, 23 genes)** | `0.921 ± 0.059` | `0.925 [0.75, 1.00]` | `2/6` / `60/60` | `0.67 / 0.73 / 0.56` | `AUC = 1.00 (Bal = 1.00)` |
+| **XGBoost** | `0.916 ± 0.057` | `0.994 [0.96, 1.00]` | `1/6` / `60/60` | `0.58 / 0.62 / 0.39` | `AUC = 1.00 (Bal = 0.83)` |
+| **PyTorch MLP** | `0.907 ± 0.061` | `0.850 [0.53, 1.00]` | `5/6` / `57/60` | `0.89 / 0.84 / 0.69` | `AUC = 1.00 (Bal = 1.00)` |
 
-> **Takeaway:** All three model families perform comparably under patient-grouped CV (`0.907–0.921`), and overlapping bootstrap CIs on the `n = 66` holdout mean no single architecture can be declared a statistical winner. Reporting threshold-dependent metrics reveals a clear ranking-vs-calibration trade-off: `XGBoost` achieves the highest holdout ranking AUC (`0.994`) but conservative healthy recall at threshold `0.5` (`BalAcc = 0.58`, `MCC = 0.39`), whereas the `PyTorch MLP` shows lower ranking AUC (`0.850`) but stronger balanced accuracy at default threshold (`BalAcc = 0.89`, `MCC = 0.69`). `LASSO` distills `21,655` genes into a compact **23-gene panel** (top weighted markers: `HECTD1`, `NGEF`, `COQ2`, `NIP7`, `LOC100506314`, `CTD-2124B8.2`, `CD200`, `MIR143HG`).
+> **Takeaway:** All three model families perform comparably under patient-grouped CV (`0.907–0.921`), and overlapping patient-clustered CIs on `GSE16134` mean no single model can be declared a statistical winner. At the default `0.5` probability threshold, healthy biopsies are frequently missed by `XGBoost` (`1/6` correct) and `LASSO` (`2/6` correct), whereas the `PyTorch MLP` classifies `5/6` healthy biopsies correctly—though with only 6 healthy samples, threshold-level differences are too small to draw firm conclusions. `LASSO` distills `21,655` genes into a compact **23-gene panel** (top weighted markers: `HECTD1`, `NGEF`, `COQ2`, `NIP7`, `LOC100506314`, `CTD-2124B8.2`, `CD200`, `MIR143HG`).
 
 ---
 
 ## Limitations
 
-* **Holdout Imbalance & Sample Size:** After removing all 90 shared patients from `GSE16134`, the remaining 30 unseen patients contribute `60` diseased and only `6` healthy biopsies. Confidence intervals are wide, and performance differences between models are not statistically decisive.
-* **Exploratory Cross-Lab Cohort (`GSE23586`, n = 6):** `GSE23586` contains only 6 biopsies (`3` healthy, `3` periodontitis) and serves as an exploratory cross-lab check rather than a powered external validation.
+* **Holdout Imbalance & Sample Size:** After removing all 90 shared patients from `GSE16134`, the remaining 30 unseen patients contribute `60` diseased and only `6` healthy biopsies. Patient-clustered CIs are wide, and performance differences between models are not statistically decisive.
+* **Exploratory Cross-Lab Cohort (`GSE23586`, 3 paired patients, n = 6):** `GSE23586` contains 3 healthy and 3 diseased biopsies from 3 patients (Osaka University) and serves as an exploratory cross-lab check rather than a powered external validation.
 * **Transductive Cross-Lab Scaling:** Per-cohort z-scoring is applied to `GSE23586` to remove inter-lab microarray intensity offsets; this uses the test cohort's own mean and standard deviation and implicitly assumes a comparable class mix.
 
 ---
@@ -69,7 +66,7 @@ All models were trained strictly on `GSE10334` using inside-fold patient-blocked
   <tr>
     <td align="center" width="50%">
       <img src="results/roc_comparison_GSE16134.png" alt="ROC Comparison" width="100%"/><br/>
-      <sub><b>C.</b> ROC comparison with 95% bootstrap CIs (GSE16134, 30 unseen patients)</sub>
+      <sub><b>C.</b> ROC comparison with patient-clustered 95% CIs (GSE16134, 30 unseen patients)</sub>
     </td>
     <td align="center" width="50%">
       <img src="results/lasso_biomarker_panel.png" alt="LASSO Biomarker Panel" width="100%"/><br/>
@@ -82,7 +79,7 @@ All models were trained strictly on `GSE10334` using inside-fold patient-blocked
 
 ## Reproducibility
 
-Tested on **Python 3.15.3** with exact pinned versions in `../requirements.txt` (note: `numpy==2.6.0` requires Python 3.12+).
+Tested on **Python 3.15.3** with exact pinned versions in `../requirements.txt` (note: `numpy==2.6.0` requires Python 3.12+). Downloads ~150 MB from NCBI GEO and runs in ~1–2 minutes.
 
 ```bash
 cd 02-host-transcriptomics-dge
@@ -100,22 +97,22 @@ python run_pipeline.py
 │   ├── config.py              # Centralized hyperparameters, paths, logging, and correlation audit
 │   ├── fetch_geo.py           # Automated NCBI GEO ingestion, probe-to-gene mapping, Patient-ID parsing
 │   ├── dge_enrichment.py      # Patient-blocked fixed-effects OLS DGE & array-background Enrichr
-│   └── biomarker_panel.py     # StratifiedGroupKFold CV, Patient-ID holdout isolation, bootstrap CIs
+│   └── biomarker_panel.py     # StratifiedGroupKFold CV, Patient-ID holdout isolation, cluster bootstrap CIs
 └── results/
-    ├── metrics_summary.json   # Full 3-tier metrics, CIs, patient audit & permutation results
+    ├── metrics_summary.json   # Full 3-tier metrics, cluster CIs, patient audit & permutation results
     ├── biomarker_panel_genes.csv
     ├── dge_results_GSE10334.csv
     ├── pathway_enrichment_GSE10334.csv
-    ├── pipeline.log
     └── *.png                  # High-DPI publication figures
 ```
 
-**All 5 Pipeline Integrity Gates Passed (Separated from Performance Metrics):**
+**All 6 Pipeline Integrity Gates Passed (Separated from Performance Metrics):**
 1. **CV patient-group isolation:** `0` shared patients across `StratifiedGroupKFold` train/validation folds.
 2. **Holdout Patient-ID isolation:** Removed `244/310` biopsies from the 90 shared patients; kept `n = 66` (`30` unseen patients: `H = 6`, `P = 60`).
-3. **Secondary correlation audit:** `GSE16134` max $r$ dropped `0.9988 → 0.9887`; `GSE23586` max $r = 0.8885$.
-4. **Inside-loop label-shuffle sanity (`100×`):** Mean shuffled AUC = `0.458 ± 0.194` (target alignment check).
-5. **Saved output artifacts:** All figures, tables, and logs verified on disk.
+3. **GSE23586 paired patients:** Verified `n = 6` biopsies across `3` paired patients (max $r = 0.8885$ vs. training).
+4. **Secondary correlation audit:** `GSE16134` max $r$ dropped `0.9988 → 0.9887`.
+5. **Inside-loop label-shuffle sanity (`100×`):** Mean shuffled AUC = `0.458 ± 0.194` (target alignment check).
+6. **Saved output artifacts:** All figures and result tables verified on disk.
 
 </details>
 
@@ -130,21 +127,21 @@ python run_pipeline.py
 </details>
 
 <details>
-<summary><b>Why use patient-blocked OLS and StratifiedGroupKFold instead of standard t-tests and StratifiedKFold?</b></summary>
+<summary><b>Why use patient-blocked OLS, StratifiedGroupKFold, and patient-clustered bootstrap?</b></summary>
 
-Each patient in `GSE10334` contributes multiple gingival biopsies (typically 2–3 diseased and 1 healthy). Treating biopsies as independent inflates degrees of freedom in DGE and allows the same patient's tissues to appear in both training and validation folds during CV. Patient-blocked fixed-effects OLS accounts for within-patient correlation, and `StratifiedGroupKFold` guarantees every patient is held out as a complete unit.
+Each patient contributes multiple gingival biopsies (typically 2–3 diseased and 1 healthy). Treating biopsies as independent inflates degrees of freedom in DGE, leaks patient identity across CV folds, and makes bootstrap confidence intervals artificially narrow. Patient-blocked fixed-effects OLS, `StratifiedGroupKFold`, and resampling the 30 holdout patients as clusters keep all inference aligned to the patient level.
 </details>
 
 <details>
-<summary><b>Why does XGBoost have 0.994 holdout AUC but only 0.58 Balanced Accuracy?</b></summary>
+<summary><b>Why does XGBoost have 0.994 holdout AUC but only 1/6 healthy biopsies correct?</b></summary>
 
-ROC-AUC measures rank ordering across all thresholds, whereas Balanced Accuracy and MCC evaluate hard predictions at the default `0.5` probability cutoff. On an imbalanced holdout (`60` diseased, `6` healthy), `XGBoost` ranks diseased biopsies cleanly above healthy ones but outputs high probabilities for several healthy biopsies—highlighting why threshold calibration and imbalance-aware metrics matter clinically.
+ROC-AUC measures rank ordering across all thresholds, whereas hard predictions evaluate a fixed `0.5` probability cutoff. On an imbalanced holdout (`60` diseased, `6` healthy), `XGBoost` ranks diseased biopsies cleanly above healthy ones but assigns probabilities above `0.5` to 5 of the 6 healthy biopsies—highlighting why threshold calibration and imbalance-aware metrics matter clinically.
 </details>
 
 <details>
 <summary><b>Why aren't the raw or processed gene expression CSVs uploaded here?</b></summary>
 
-Raw and processed GEO matrices exceed ~150 MB and are excluded via `.gitignore` to keep the repository lightweight. Running `python run_pipeline.py` automatically downloads the cohorts from NCBI GEO, parses Patient IDs, and reproduces all tables, logs, and figures locally.
+Raw and processed GEO matrices exceed ~150 MB and are excluded via `.gitignore` to keep the repository lightweight. Running `python run_pipeline.py` automatically downloads the cohorts from NCBI GEO, parses Patient IDs, and reproduces all tables and figures locally.
 </details>
 
 ---
