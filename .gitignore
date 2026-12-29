@@ -221,3 +221,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Ignore downloaded & processed data matrices
+**/data/raw/
+**/data/processed/
+
+
+# Ignore virtual environment and large data matrices
+.venv/
+**/data/raw/
+**/data/processed/
+
+# Ignore Python bytecode cache
+__pycache__/
+*.pyc
