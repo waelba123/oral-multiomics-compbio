@@ -1,0 +1,45 @@
+{
+  "deduplication_audit": {
+    "gse16134_original_n": 310,
+    "duplicates_removed": 244,
+    "gse16134_unseen_n": 66,
+    "gse16134_unseen_healthy": 6,
+    "gse16134_unseen_disease": 60,
+    "gse16134_max_r_before": 0.9988245679620038,
+    "gse16134_max_r_after": 0.9887388669304897,
+    "gse23586_n": 6,
+    "gse23586_max_r_vs_train": 0.8884879574971958
+  },
+  "models": {
+    "LASSO (L1)": {
+      "cv_roc_auc_mean": 0.9267729267729268,
+      "cv_roc_auc_std": 0.03745754399261651,
+      "holdout_roc_auc": 0.9222222222222223,
+      "holdout_f1": 0.967741935483871,
+      "indep_roc_auc": 0.888888888888889,
+      "indep_accuracy": 0.6666666666666666
+    },
+    "XGBoost": {
+      "cv_roc_auc_mean": 0.9153961653961653,
+      "cv_roc_auc_std": 0.0565961408714686,
+      "holdout_roc_auc": 0.9444444444444444,
+      "holdout_f1": 0.96,
+      "indep_roc_auc": 0.888888888888889,
+      "indep_accuracy": 0.8333333333333334
+    },
+    "PyTorch MLP": {
+      "cv_roc_auc_mean": 0.9271771771771771,
+      "cv_roc_auc_std": 0.036798180912728344,
+      "holdout_roc_auc": 0.8611111111111112,
+      "holdout_f1": 0.9586776859504132,
+      "indep_roc_auc": 1.0,
+      "indep_accuracy": 1.0
+    }
+  },
+  "null_permutation_100x": {
+    "mean_auc": 0.44658333333333333,
+    "std_auc": 0.1810032292018059
+  },
+  "n_lasso_genes": 21,
+  "cv_feature_selection": "inside_fold_welch_ttest"
+}
