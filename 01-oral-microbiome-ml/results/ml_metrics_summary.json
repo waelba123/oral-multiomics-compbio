@@ -1,0 +1,174 @@
+{
+  "n_samples": 122,
+  "cv_5fold_oof": {
+    "Smoking Baseline": {
+      "roc_auc": 0.5760413754542913,
+      "auc_ci_low": 0.46715447874518273,
+      "auc_ci_high": 0.681890873015873,
+      "balanced_acc": 0.6175566116857703,
+      "macro_f1": 0.6048582995951417,
+      "mcc": 0.23101619134325566,
+      "healthy_correct": 33,
+      "healthy_total": 49,
+      "perio_correct": 41,
+      "perio_total": 73
+    },
+    "PCA + LogReg": {
+      "roc_auc": 0.8585406765445904,
+      "auc_ci_low": 0.7858095753603102,
+      "auc_ci_high": 0.9199131445924389,
+      "balanced_acc": 0.7816606094492591,
+      "macro_f1": 0.7797222222222222,
+      "mcc": 0.5598882044286188,
+      "healthy_correct": 37,
+      "healthy_total": 49,
+      "perio_correct": 59,
+      "perio_total": 73
+    },
+    "LASSO (L1)": {
+      "roc_auc": 0.8697232317584568,
+      "auc_ci_low": 0.8008192476383266,
+      "auc_ci_high": 0.9264816885658373,
+      "balanced_acc": 0.7880905786972323,
+      "macro_f1": 0.7695006747638327,
+      "mcc": 0.5661407495344232,
+      "healthy_correct": 43,
+      "healthy_total": 49,
+      "perio_correct": 51,
+      "perio_total": 73
+    },
+    "XGBoost": {
+      "roc_auc": 0.8590998043052837,
+      "auc_ci_low": 0.7893179429429429,
+      "auc_ci_high": 0.9176290953420077,
+      "balanced_acc": 0.8089180877830584,
+      "macro_f1": 0.8057190334418057,
+      "mcc": 0.6124661793759947,
+      "healthy_correct": 39,
+      "healthy_total": 49,
+      "perio_correct": 60,
+      "perio_total": 73
+    },
+    "PyTorch AE + LogReg": {
+      "roc_auc": 0.8772714565278167,
+      "auc_ci_low": 0.8145825030115491,
+      "auc_ci_high": 0.9314058160935608,
+      "balanced_acc": 0.7816606094492591,
+      "macro_f1": 0.7797222222222222,
+      "mcc": 0.5598882044286188,
+      "healthy_correct": 37,
+      "healthy_total": 49,
+      "perio_correct": 59,
+      "perio_total": 73
+    }
+  },
+  "cross_run_transfer": {
+    "Smoking Baseline": {
+      "roc_auc": 0.42815208275090855,
+      "auc_ci_low": 0.32661603421997776,
+      "auc_ci_high": 0.5323702428625913,
+      "balanced_acc": 0.37223930668157673,
+      "macro_f1": 0.37307297019527236,
+      "mcc": -0.25137422484444694,
+      "healthy_correct": 15,
+      "healthy_total": 49,
+      "perio_correct": 32,
+      "perio_total": 73
+    },
+    "PCA + LogReg": {
+      "roc_auc": 0.7816606094492591,
+      "auc_ci_low": 0.6944300152284327,
+      "auc_ci_high": 0.8539204683772336,
+      "balanced_acc": 0.6892647469946883,
+      "macro_f1": 0.6777077829709408,
+      "mcc": 0.3711826981324796,
+      "healthy_correct": 36,
+      "healthy_total": 49,
+      "perio_correct": 47,
+      "perio_total": 73
+    },
+    "LASSO (L1)": {
+      "roc_auc": 0.712049203242941,
+      "auc_ci_low": 0.6194222666571448,
+      "auc_ci_high": 0.796591482702921,
+      "balanced_acc": 0.6481688565837294,
+      "macro_f1": 0.630526953361599,
+      "mcc": 0.29247924900672656,
+      "healthy_correct": 36,
+      "healthy_total": 49,
+      "perio_correct": 41,
+      "perio_total": 73
+    },
+    "XGBoost": {
+      "roc_auc": 0.7430807939614202,
+      "auc_ci_low": 0.6546886081661453,
+      "auc_ci_high": 0.8223564468477259,
+      "balanced_acc": 0.6621470506010623,
+      "macro_f1": 0.6572798903734156,
+      "mcc": 0.3190307448791668,
+      "healthy_correct": 32,
+      "healthy_total": 49,
+      "perio_correct": 49,
+      "perio_total": 73
+    },
+    "PyTorch AE + LogReg": {
+      "roc_auc": 0.786692759295499,
+      "auc_ci_low": 0.7018532500186594,
+      "auc_ci_high": 0.8584144356085812,
+      "balanced_acc": 0.6859099804305284,
+      "macro_f1": 0.6766564729867482,
+      "mcc": 0.3646033888598212,
+      "healthy_correct": 35,
+      "healthy_total": 49,
+      "perio_correct": 48,
+      "perio_total": 73
+    }
+  },
+  "inside_loop_permutation_100x": {
+    "mean_auc": 0.48168918918918924,
+    "std_auc": 0.17257647774099785
+  },
+  "n_lasso_genera": 24,
+  "top_lasso_genera": [
+    {
+      "genus": "Oribacterium",
+      "lasso_weight": -0.7205254490728114
+    },
+    {
+      "genus": "Rothia",
+      "lasso_weight": -0.6885650276931075
+    },
+    {
+      "genus": "Clostridia_vadinBB60_group",
+      "lasso_weight": 0.5607569555284843
+    },
+    {
+      "genus": "[Eubacterium]_brachy_group",
+      "lasso_weight": 0.5113952336962617
+    },
+    {
+      "genus": "Alloscardovia",
+      "lasso_weight": 0.3882014233467683
+    },
+    {
+      "genus": "W5053",
+      "lasso_weight": 0.35972656793953367
+    },
+    {
+      "genus": "Mogibacterium",
+      "lasso_weight": -0.24404156963822699
+    },
+    {
+      "genus": "Saccharimonadales",
+      "lasso_weight": -0.20567923092475487
+    },
+    {
+      "genus": "Phocaeicola",
+      "lasso_weight": 0.17733164918646815
+    },
+    {
+      "genus": "Veillonellaceae",
+      "lasso_weight": 0.1385214066551375
+    }
+  ]
+}
