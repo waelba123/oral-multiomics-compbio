@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+title: "Oral Multi-Omics Computational Biology: Gingival Transcriptomics in Periodontitis"
+message: "If you use this code or analysis, please cite it as below."
+type: software
+authors:
+  - alias: waelba123
+repository-code: "https://github.com/waelba123/oral-multiomics-compbio"
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-30"
