@@ -38,7 +38,7 @@ flowchart LR
 | **Run Number (Batch)** | `0.0123` | `1.62` | `0.013` | `0.001` (`15.45` vs. `17.00`) |
 | **log10(Read Depth)** | `0.0119` | `1.58` | `0.028` | — |
 
-> **Dispersion note:** Because `PERMDISP` is significant for periodontitis ($p = 0.016$) and sequencing run ($p = 0.001$), those PERMANOVA signals reflect both centroid shifts and differences in within-group dispersion (greater community heterogeneity in periodontitis and Run 2). Smoking shows a centroid shift without a dispersion difference ($p = 0.759$).
+> **Dispersion note:** PERMANOVA detected differences in community composition across periodontitis ($p = 0.001$) and sequencing run ($p = 0.013$). Because `PERMDISP` is also significant for both ($p = 0.016$ and $p = 0.001$), these results should be interpreted alongside changes in within-group heterogeneity rather than as pure centroid shifts. Smoking shows a compositional shift without a significant dispersion difference ($p = 0.759$).
 
 * **Confounder-Adjusted Relative Compositional Associations (BH-FDR $< 0.05$):** **39 taxa** (`34` resolved genera, `5` higher-rank fallbacks) show significant *relative* CLR shifts after adjusting for smoking, run, and depth (not absolute microbial load). Top periodontitis-enriched genera include `Fretibacterium` ($\beta = +1.63$, $r_{\text{PPD}} = +0.54$), `Treponema` ($\beta = +0.92$, $r_{\text{PPD}} = +0.55$), `Clostridia_vadinBB60_group` ($\beta = +1.61$), and `Phocaeicola` ($\beta = +1.37$), alongside the higher-rank fallback `Veillonellaceae` ($\beta = +1.43$). Top health-associated commensal genera include `Oribacterium` ($\beta = -1.04$, $r_{\text{PPD}} = -0.58$), `Haemophilus` ($\beta = -0.89$, $r_{\text{PPD}} = -0.47$), and `Rothia` ($\beta = -0.78$, $r_{\text{PPD}} = -0.43$).
 ---
