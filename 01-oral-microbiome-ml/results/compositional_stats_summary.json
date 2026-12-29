@@ -1,7 +1,7 @@
 {
   "n_samples": 122,
-  "n_genera_raw": 241,
-  "n_genera_filtered": 113,
+  "n_taxa_raw": 241,
+  "n_taxa_filtered": 113,
   "alpha_shannon": {
     "healthy_median": 3.0147363568055803,
     "perio_median": 3.118713751765285,
@@ -12,60 +12,88 @@
   },
   "marginal_permanova_aitchison": {
     "periodontitis": {
-      "partial_R2": 0.037481077045989554,
+      "marginal_R2": 0.037481077045989554,
       "pseudo_F": 4.947111319477367,
       "p_value": 0.001
     },
     "smoking": {
-      "partial_R2": 0.024847545194802298,
+      "marginal_R2": 0.024847545194802298,
       "pseudo_F": 3.2796168568903123,
       "p_value": 0.001
     },
     "run_number": {
-      "partial_R2": 0.012293185155079026,
+      "marginal_R2": 0.012293185155079026,
       "pseudo_F": 1.622572247817244,
       "p_value": 0.013
     },
     "log_depth": {
-      "partial_R2": 0.011943837610008822,
+      "marginal_R2": 0.011943837610008822,
       "pseudo_F": 1.576462014844807,
       "p_value": 0.028
     }
   },
+  "permdisp_aitchison": {
+    "periodontitis": {
+      "mean_dist_group0": 15.52340576113335,
+      "mean_dist_group1": 16.510641296880905,
+      "F_stat": 6.437633170570414,
+      "p_value": 0.016
+    },
+    "smoking": {
+      "mean_dist_group0": 16.19603867755713,
+      "mean_dist_group1": 16.311795849556937,
+      "F_stat": 0.08648536383466672,
+      "p_value": 0.759
+    },
+    "run_number": {
+      "mean_dist_group0": 15.446034364401925,
+      "mean_dist_group1": 17.000799056377335,
+      "F_stat": 14.669384925859335,
+      "p_value": 0.001
+    }
+  },
   "n_da_fdr05": 39,
+  "n_da_genus_rank": 34,
+  "n_da_higher_rank": 5,
   "top_enriched_perio": [
     {
       "genus": "Clostridia_vadinBB60_group",
+      "tax_rank": "Genus",
       "clr_beta_perio": 1.608379637463074,
       "padj": 1.4520885139335653e-05,
       "spearman_r_PPD": 0.4070384248992122
     },
     {
       "genus": "Veillonellaceae",
+      "tax_rank": "Higher_Rank_Fallback",
       "clr_beta_perio": 1.42903147541628,
       "padj": 1.5159428063357057e-05,
       "spearman_r_PPD": 0.395809117564255
     },
     {
       "genus": "Fretibacterium",
+      "tax_rank": "Genus",
       "clr_beta_perio": 1.6286455514455798,
       "padj": 1.6567135348229687e-05,
       "spearman_r_PPD": 0.5359589389007818
     },
     {
       "genus": "Phocaeicola",
+      "tax_rank": "Genus",
       "clr_beta_perio": 1.3665123846982319,
       "padj": 6.499229078834603e-05,
       "spearman_r_PPD": 0.4077722801327596
     },
     {
       "genus": "Treponema",
+      "tax_rank": "Genus",
       "clr_beta_perio": 0.9190620504045534,
       "padj": 0.00012052893879195132,
       "spearman_r_PPD": 0.5459750711424424
     },
     {
       "genus": "Lentimicrobium",
+      "tax_rank": "Genus",
       "clr_beta_perio": 1.6860550852695033,
       "padj": 0.00046708503258131195,
       "spearman_r_PPD": 0.3995478124703005
@@ -74,36 +102,42 @@
   "top_enriched_healthy": [
     {
       "genus": "Oribacterium",
+      "tax_rank": "Genus",
       "clr_beta_perio": -1.0435108770518975,
       "padj": 1.5222071446744097e-07,
       "spearman_r_PPD": -0.5836396951561316
     },
     {
       "genus": "Prevotella",
+      "tax_rank": "Genus",
       "clr_beta_perio": -0.6116627021082466,
       "padj": 2.7289179899631036e-05,
       "spearman_r_PPD": -0.4344125473722122
     },
     {
       "genus": "Rothia",
+      "tax_rank": "Genus",
       "clr_beta_perio": -0.7821193271732014,
       "padj": 3.662331895218739e-05,
       "spearman_r_PPD": -0.43363241297979244
     },
     {
       "genus": "Leptotrichia",
+      "tax_rank": "Genus",
       "clr_beta_perio": -0.6616509074761419,
       "padj": 3.662331895218739e-05,
       "spearman_r_PPD": -0.4261451062050859
     },
     {
       "genus": "Haemophilus",
+      "tax_rank": "Genus",
       "clr_beta_perio": -0.8915218464926399,
       "padj": 5.482693588316773e-05,
       "spearman_r_PPD": -0.474420880217366
     },
     {
       "genus": "Lachnoanaerobaculum",
+      "tax_rank": "Genus",
       "clr_beta_perio": -0.7675453313407911,
       "padj": 5.482693588316773e-05,
       "spearman_r_PPD": -0.4243236907380381

@@ -22,23 +22,25 @@ flowchart LR
 * **Explicit Confounder Audit:** Both **smoking** (`41/73` Periodontitis vs. `16/49` Healthy, Fisher $p = 0.0158$) and **sequencing depth** (median `69,524` vs. `88,475` reads, Mann–Whitney $p = 0.032$) differ significantly between groups. All inferential models adjust simultaneously for `Smoking`, `Run_number`, and `log10(read_depth)`, and ML benchmarks include a **Smoking-only baseline**.
 * **Compositional Rigor & Pseudocount Sensitivity:** Counts are transformed via Centered Log-Ratio (CLR, `pseudocount = 0.5`) rather than analyzed as raw relative abundances. Sensitivity checks at `0.1` and `1.0` yield nearly identical effect sizes (Spearman $\rho = 0.994\text{–}0.997$, Jaccard overlap `0.88` on FDR $< 0.05$ genera).
 * **Inside-Fold Preprocessing & Cross-Run Evaluation:** Prevalence filtering, CLR transformation, and `StandardScaler` are fit strictly inside each training split. Alongside 5-fold Stratified CV, models are evaluated via **Cross-Run Batch Transfer** (train on Run 1 → test on Run 2, and vice versa) to measure robustness to sequencing-run batch effects.
+* **QC & Subject Verification:** Excludes 6 mock controls and 2 low-depth outliers (`< 10,000` reads: `1,647` and `3,120`), retaining **`n = 122` unique subjects** (`49` Healthy, `73` Periodontitis; `122` unique `BioSample` IDs, zero repeat visits) collapsed to `241` taxa (`190` resolved genera, `51` higher-rank fallbacks; `113` passing the $\ge 10\%$ prevalence filter).
 
 ---
 
 ## Community & Taxa Inference
 
 * **Alpha Diversity (Shannon):** Higher in periodontitis (median `3.12` vs. `3.01`; confounder-adjusted $\beta = +0.148$, $p = 2.06 \times 10^{-5}$; smoking $p = 0.753$, depth $p = 0.138$), consistent with polymicrobial anaerobic expansion in periodontal disease.
-* **Marginal PERMANOVA (Aitchison Distance, 999 Freedman–Lane Permutations):**
+* **Marginal PERMANOVA & PERMDISP (Aitchison Distance, 999 permutations; min attainable $p = 0.001$):**
 
-| Covariate | Partial $R^2$ | Pseudo-$F$ | $p$-value |
-| :--- | :---: | :---: | :---: |
-| **Periodontitis** | `0.0375` | `4.95` | `0.001` |
-| **Smoking** | `0.0248` | `3.28` | `0.001` |
-| **Run Number (Batch)** | `0.0123` | `1.62` | `0.013` |
-| **log10(Read Depth)** | `0.0119` | `1.58` | `0.028` |
+| Covariate | Marginal $R^2$ ($\text{SS}_{\text{effect}} / \text{SS}_{\text{total}}$) | Pseudo-$F$ | PERMANOVA $p$ | PERMDISP $p$ (Dispersion) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Periodontitis** | `0.0375` | `4.95` | `0.001` | `0.016` (`15.52` vs. `16.51`) |
+| **Smoking** | `0.0248` | `3.28` | `0.001` | `0.759` (`16.20` vs. `16.31`) |
+| **Run Number (Batch)** | `0.0123` | `1.62` | `0.013` | `0.001` (`15.45` vs. `17.00`) |
+| **log10(Read Depth)** | `0.0119` | `1.58` | `0.028` | — |
 
-* **Confounder-Adjusted Differential Abundance (BH-FDR $< 0.05$):** **39 genera** differ significantly after adjusting for smoking, run, and depth. Top periodontitis-enriched taxa include `Fretibacterium` ($\beta = +1.63$, $r_{\text{PPD}} = +0.54$), `Treponema` ($\beta = +0.92$, $r_{\text{PPD}} = +0.55$), `Clostridia_vadinBB60_group` ($\beta = +1.61$), and `Phocaeicola` ($\beta = +1.37$). Top health-associated commensals include `Oribacterium` ($\beta = -1.04$, $r_{\text{PPD}} = -0.58$), `Haemophilus` ($\beta = -0.89$, $r_{\text{PPD}} = -0.47$), and `Rothia` ($\beta = -0.78$, $r_{\text{PPD}} = -0.43$).
+> **Dispersion note:** Because `PERMDISP` is significant for periodontitis ($p = 0.016$) and sequencing run ($p = 0.001$), those PERMANOVA signals reflect both centroid shifts and differences in within-group dispersion (greater community heterogeneity in periodontitis and Run 2). Smoking shows a centroid shift without a dispersion difference ($p = 0.759$).
 
+* **Confounder-Adjusted Relative Compositional Associations (BH-FDR $< 0.05$):** **39 taxa** (`34` resolved genera, `5` higher-rank fallbacks) show significant *relative* CLR shifts after adjusting for smoking, run, and depth (not absolute microbial load). Top periodontitis-enriched genera include `Fretibacterium` ($\beta = +1.63$, $r_{\text{PPD}} = +0.54$), `Treponema` ($\beta = +0.92$, $r_{\text{PPD}} = +0.55$), `Clostridia_vadinBB60_group` ($\beta = +1.61$), and `Phocaeicola` ($\beta = +1.37$), alongside the higher-rank fallback `Veillonellaceae` ($\beta = +1.43$). Top health-associated commensal genera include `Oribacterium` ($\beta = -1.04$, $r_{\text{PPD}} = -0.58$), `Haemophilus` ($\beta = -0.89$, $r_{\text{PPD}} = -0.47$), and `Rothia` ($\beta = -0.78$, $r_{\text{PPD}} = -0.43$).
 ---
 
 ## ML & Autoencoder Ablation Benchmark

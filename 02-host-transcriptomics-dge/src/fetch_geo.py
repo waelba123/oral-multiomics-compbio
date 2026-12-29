@@ -1,9 +1,10 @@
 """
-Automated NCBI GEO Ingestion, Probe-to-Gene Mapping, and Patient-ID Parsing.
+Automated NCBI GEO Ingestion, Probe-to-Gene Mapping, Patient-ID Parsing & Provenance Audit.
 
 Outputs:
     - data/processed/{GSE10334,GSE16134,GSE23586}_expression.csv
     - data/processed/{GSE10334,GSE16134,GSE23586}_metadata.csv (with patient_id & label)
+    - results/patient_provenance_audit.csv (expression-verified GSE10334 <-> GSE16134 overlap table)
 """
 
 import re
@@ -14,7 +15,7 @@ import GEOparse
 import numpy as np
 import pandas as pd
 
-from config import PROC_DIR, RAW_DIR, setup_logger
+from config import PROC_DIR, RAW_DIR, RESULTS_DIR, setup_logger
 
 logger = setup_logger("fetch_geo")
 
@@ -71,6 +72,7 @@ def process_cohort(gse_id: str) -> Tuple[pd.DataFrame, pd.DataFrame, str, str]:
             "sample_id": gsm_id,
             "patient_id": extract_patient_id(gsm, gse_id, gsm_id),
             "label": extract_label(gsm),
+            "geo_title": " | ".join(gsm.metadata.get("title", [])),
         })
     meta = pd.DataFrame(rows)
 
@@ -86,7 +88,6 @@ def process_cohort(gse_id: str) -> Tuple[pd.DataFrame, pd.DataFrame, str, str]:
     expr["Gene"] = expr.index.map(probe_to_gene)
     gene_expr = expr.groupby("Gene").median()
 
-    # Standard NCBI GEO2R log2 check
     qx = np.nanpercentile(gene_expr.values, [0, 25, 50, 75, 99, 100])
     needs_log = (qx[4] > 100) or (qx[5] - qx[0] > 50 and qx[1] > 0)
     if needs_log:
@@ -99,8 +100,41 @@ def process_cohort(gse_id: str) -> Tuple[pd.DataFrame, pd.DataFrame, str, str]:
     return gene_expr, meta, gpl.name, scale_note
 
 
+def audit_patient_provenance(
+    X10_df: pd.DataFrame, meta10: pd.DataFrame, X16_df: pd.DataFrame, meta16: pd.DataFrame, shared_genes
+) -> pd.DataFrame:
+    """Verify whether shared Patient IDs across GSE10334 and GSE16134 share near-identical profiles."""
+    X10 = X10_df[shared_genes].values.astype(np.float64)
+    X16 = X16_df[shared_genes].values.astype(np.float64)
+
+    X10_z = X10 - X10.mean(axis=1, keepdims=True)
+    X10_z /= np.maximum(np.linalg.norm(X10_z, axis=1, keepdims=True), 1e-12)
+    X16_z = X16 - X16.mean(axis=1, keepdims=True)
+    X16_z /= np.maximum(np.linalg.norm(X16_z, axis=1, keepdims=True), 1e-12)
+    corr_mat = X10_z @ X16_z.T
+
+    shared_pids = sorted(
+        set(meta10["patient_id"]).intersection(set(meta16["patient_id"])),
+        key=lambda s: int(re.sub(r"\D", "", s) or 0),
+    )
+    rows = []
+    for pid in shared_pids:
+        idx10 = np.where(meta10["patient_id"].values == pid)[0]
+        idx16 = np.where(meta16["patient_id"].values == pid)[0]
+        sub = corr_mat[np.ix_(idx10, idx16)]
+        max_r = float(sub.max())
+        rows.append({
+            "patient_id": pid,
+            "n_biopsies_GSE10334": int(len(idx10)),
+            "n_biopsies_GSE16134": int(len(idx16)),
+            "max_expr_pearson_r": round(max_r, 6),
+            "verified_expr_match_r99": bool(max_r >= 0.99),
+        })
+    return pd.DataFrame(rows)
+
+
 def run_verification(results: Dict[str, Tuple[pd.DataFrame, pd.DataFrame, str, str]]):
-    lines = ["", "=" * 68, "           DATA INTEGRITY & PATIENT-ID VERIFICATION REPORT", "=" * 68]
+    lines = ["", "=" * 74, "         DATA INTEGRITY, PAIRED-CONTRAST & PROVENANCE AUDIT REPORT", "=" * 74]
     all_passed = True
 
     def check(name: str, condition: bool, detail: str) -> None:
@@ -132,18 +166,38 @@ def run_verification(results: Dict[str, Tuple[pd.DataFrame, pd.DataFrame, str, s
     for gse_id in COHORTS:
         shared_genes = shared_genes.intersection(results[gse_id][0].columns)
 
-    p_train = set(results["GSE10334"][1]["patient_id"])
-    p_16134 = set(results["GSE16134"][1]["patient_id"])
-    shared_patients = p_train.intersection(p_16134)
+    # Audit within-patient DGE contrast in GSE10334
+    meta_10 = results["GSE10334"][1]
+    p_nunique = meta_10.groupby("patient_id")["label"].nunique()
+    p_first = meta_10.groupby("patient_id")["label"].first()
+    n_paired_10 = int((p_nunique == 2).sum())
+    n_p_only_10 = int(((p_nunique == 1) & (p_first == 1)).sum())
+    n_h_only_10 = int(((p_nunique == 1) & (p_first == 0)).sum())
 
-    lines.append("\n--- Cross-Cohort Patient & Gene Audit ---")
+    # Expression-verify GSE10334 <-> GSE16134 shared patient IDs
+    prov_df = audit_patient_provenance(
+        results["GSE10334"][0], results["GSE10334"][1],
+        results["GSE16134"][0], results["GSE16134"][1],
+        shared_genes,
+    )
+    prov_df.to_csv(RESULTS_DIR / "patient_provenance_audit.csv", index=False)
+    n_verified = int(prov_df["verified_expr_match_r99"].sum())
+    med_r = float(prov_df["max_expr_pearson_r"].median())
+    min_r = float(prov_df["max_expr_pearson_r"].min())
+
+    lines.append("\n--- Cross-Cohort Provenance & Within-Patient Contrast Audit ---")
     check("Shared gene vocabulary", len(shared_genes) > 15000, f"{len(shared_genes)} genes aligned across 3 cohorts")
     check(
-        "GSE10334/GSE16134 overlap",
-        len(shared_patients) == 90,
-        f"{len(shared_patients)} shared patients detected (will be excluded from holdout)",
+        "GSE10334 within-patient DGE",
+        n_paired_10 > 0,
+        f"{n_paired_10}/90 patients have both H & P biopsies ({n_p_only_10} P-only, {n_h_only_10} H-only)",
     )
-    lines.extend(["=" * 68, "OVERALL STATUS: " + ("ALL GATES PASSED" if all_passed else "FAILED"), "=" * 68])
+    check(
+        "GSE10334/16134 ID provenance",
+        len(prov_df) == 90 and med_r >= 0.99,
+        f"{n_verified}/90 shared IDs verified at r>=0.99 (median r={med_r:.4f}, min r={min_r:.4f})",
+    )
+    lines.extend(["=" * 74, "OVERALL STATUS: " + ("ALL GATES PASSED" if all_passed else "FAILED"), "=" * 74])
     logger.info("\n".join(lines))
     return all_passed, shared_genes
 
@@ -157,7 +211,7 @@ if __name__ == "__main__":
             X, meta, _, _ = results[gse_id]
             X[shared_genes].to_csv(PROC_DIR / f"{gse_id}_expression.csv")
             meta.to_csv(PROC_DIR / f"{gse_id}_metadata.csv", index=False)
-        logger.info(f"Saved all 3 aligned cohorts with patient IDs to: {PROC_DIR}")
+        logger.info(f"Saved all 3 aligned cohorts and provenance audit table.")
     else:
         logger.error("Data integrity verification failed. Halting pipeline.")
         sys.exit(1)

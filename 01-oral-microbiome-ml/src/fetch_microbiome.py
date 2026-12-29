@@ -1,14 +1,16 @@
 """
-Automated PRJNA774299 Oral 16S Ingestion, Depth QC, and Genus-Level Aggregation.
+Automated PRJNA774299 Oral 16S Ingestion, Depth QC, and Taxon Aggregation with Rank Tracking.
 
 Outputs:
-    - data/processed/genus_counts.csv   (samples x genera raw integer counts, n=122)
+    - data/processed/genus_counts.csv   (samples x taxa raw integer counts, n=122)
+    - data/processed/taxa_ranks.csv     (explicit tax_rank: Genus vs. Higher_Rank_Fallback)
     - data/processed/metadata.csv       (aligned clinical, smoking, run, and depth metadata)
 """
 
 import re
 import sys
 import urllib.request
+from typing import Tuple
 
 import numpy as np
 import pandas as pd
@@ -27,7 +29,7 @@ logger = setup_logger("fetch_microbiome")
 
 
 def download_if_missing() -> None:
-    for key, fname in RAW_FILES.items():
+    for _, fname in RAW_FILES.items():
         dest = RAW_DIR / fname
         if not dest.exists():
             url = f"{BASE_URL}/{fname}"
@@ -37,29 +39,30 @@ def download_if_missing() -> None:
             logger.info(f"Using cached {fname}")
 
 
-def parse_genus(taxon_str: str) -> str:
-    """Extract clean genus label from QIIME2 taxonomy string (SILVA or Greengenes format)."""
+def parse_taxon(taxon_str: str) -> Tuple[str, str]:
+    """Return (taxon_label, tax_rank) distinguishing resolved Genus from higher-rank fallbacks."""
     if not isinstance(taxon_str, str) or not taxon_str.strip():
-        return "Unclassified"
+        return "Unclassified_Bacteria", "Higher_Rank_Fallback"
     parts = [p.strip() for p in taxon_str.split(";")]
 
-    # Standard g__Genus or D_5__Genus notation
     for p in parts:
         m = re.match(r"^(?:g__|D_5__)(.+)$", p)
         if m:
             val = m.group(1).strip()
             if val and val.lower() not in {"uncultured", "unidentified", "metagenome", "ambiguous_taxa"}:
-                return val
+                # SILVA sometimes places family (-aceae) or order (-ales) labels in the genus slot
+                if val.lower().endswith(("aceae", "ales", "bacteria")):
+                    return val, "Higher_Rank_Fallback"
+                return val, "Genus"
 
-    # Fallback: use highest resolved family/order with suffix
     for prefix, tag in [("f__", "f:"), ("D_4__", "f:"), ("o__", "o:"), ("D_3__", "o:")]:
         for p in parts:
             if p.startswith(prefix):
                 val = p[len(prefix):].strip()
                 if val and val.lower() not in {"uncultured", "unidentified", "ambiguous_taxa"}:
-                    return f"Unclassified_{tag}{val}"
+                    return f"Unclassified_{tag}{val}", "Higher_Rank_Fallback"
 
-    return "Unclassified_Bacteria"
+    return "Unclassified_Bacteria", "Higher_Rank_Fallback"
 
 
 def process_and_verify() -> bool:
@@ -69,45 +72,49 @@ def process_and_verify() -> bool:
     ft_raw = pd.read_csv(RAW_DIR / RAW_FILES["feature_table"], sep="\t", index_col=0)
     tax_raw = pd.read_csv(RAW_DIR / RAW_FILES["taxonomy"], sep="\t")
 
-    # Standardize taxonomy columns
     id_col = tax_raw.columns[0]
     tax_col = tax_raw.columns[1]
-    asv_to_genus = tax_raw.set_index(id_col)[tax_col].map(parse_genus)
+    parsed = tax_raw[tax_col].map(parse_taxon)
+    tax_map = pd.DataFrame({
+        "asv_id": tax_raw[id_col].values,
+        "taxon": [p[0] for p in parsed],
+        "tax_rank": [p[1] for p in parsed],
+    })
+    asv_to_taxon = tax_map.set_index("asv_id")["taxon"]
+    taxon_to_rank = tax_map.drop_duplicates("taxon").set_index("taxon")["tax_rank"]
 
-    # Filter to human saliva samples (exclude 6 mock community controls)
     meta_saliva = meta_raw[meta_raw["sample_type"] == "Saliva"].copy()
     shared_ids = [sid for sid in meta_saliva["sample-id"] if sid in ft_raw.columns]
     meta_saliva = meta_saliva.set_index("sample-id").loc[shared_ids].reset_index()
     ft_saliva = ft_raw[shared_ids].copy()
 
-    # Record sequencing depth before filtering
     meta_saliva["read_depth"] = ft_saliva.sum(axis=0).values.astype(int)
     meta_saliva["label"] = (meta_saliva["health_condition"] == "Periodontitis").astype(int)
     meta_saliva["smoking_binary"] = (meta_saliva["Smoking"] == "Current").astype(int)
 
-    # Depth QC filter
     n_pre_qc = len(meta_saliva)
     unique_biosamples = meta_saliva["BioSample"].nunique()
     meta_qc = meta_saliva[meta_saliva["read_depth"] >= MIN_READ_DEPTH].copy().reset_index(drop=True)
     ft_qc = ft_saliva[meta_qc["sample-id"]].copy()
 
-    # Collapse ASVs to Genus level (samples x genera)
-    ft_qc["Genus"] = ft_qc.index.map(asv_to_genus).fillna("Unclassified_Bacteria")
-    genus_counts = ft_qc.groupby("Genus").sum().T
+    ft_qc["Taxon"] = ft_qc.index.map(asv_to_taxon).fillna("Unclassified_Bacteria")
+    genus_counts = ft_qc.groupby("Taxon").sum().T
     genus_counts = genus_counts.loc[meta_qc["sample-id"]]
-    # Drop all-zero genera after QC
     genus_counts = genus_counts.loc[:, genus_counts.sum(axis=0) > 0]
 
-    # Audit library-depth and smoking confounding
+    ranks_df = pd.DataFrame({
+        "genus": genus_counts.columns,
+        "tax_rank": [taxon_to_rank.get(t, "Higher_Rank_Fallback") for t in genus_counts.columns],
+    })
+    n_true_genus = int((ranks_df["tax_rank"] == "Genus").sum())
+    n_fallback = int((ranks_df["tax_rank"] != "Genus").sum())
+
     d_healthy = meta_qc.loc[meta_qc["label"] == 0, "read_depth"]
     d_perio = meta_qc.loc[meta_qc["label"] == 1, "read_depth"]
     _, depth_p = stats.mannwhitneyu(d_healthy, d_perio, alternative="two-sided")
-    ct_smoke = pd.crosstab(meta_qc["smoking_binary"], meta_qc["label"])
-    _, smoke_p = stats.fisher_exact(ct_smoke)
-    ct_run = pd.crosstab(meta_qc["Run_number"], meta_qc["label"])
-    _, run_p = stats.fisher_exact(ct_run)
+    _, smoke_p = stats.fisher_exact(pd.crosstab(meta_qc["smoking_binary"], meta_qc["label"]))
+    _, run_p = stats.fisher_exact(pd.crosstab(meta_qc["Run_number"], meta_qc["label"]))
 
-    # Integrity checks
     lines = ["", "=" * 74, "        PRJNA774299 ORAL MICROBIOME DATA & CONFOUNDER AUDIT", "=" * 74]
     all_passed = True
 
@@ -121,7 +128,7 @@ def process_and_verify() -> bool:
     check("Mock controls removed", len(meta_saliva) == 124, f"Retained {len(meta_saliva)}/130 human saliva samples")
     check("Unique subjects (BioSample)", unique_biosamples == n_pre_qc, f"{unique_biosamples} unique BioSamples (0 repeat visits)")
     check("Depth QC (>=10k reads)", len(meta_qc) == 122, f"Dropped {n_pre_qc - len(meta_qc)} low-depth outliers; kept n={len(meta_qc)}")
-    check("Non-negative integer counts", bool((genus_counts.values >= 0).all()) and not genus_counts.isna().any().any(), f"{genus_counts.shape[0]} samples x {genus_counts.shape[1]} genera")
+    check("Non-negative integer counts", bool((genus_counts.values >= 0).all()) and not genus_counts.isna().any().any(), f"{genus_counts.shape[0]} samples x {genus_counts.shape[1]} taxa ({n_true_genus} Genus, {n_fallback} Higher-Rank)")
     check("Class balance", int((meta_qc["label"] == 0).sum()) == 49 and int((meta_qc["label"] == 1).sum()) == 73, f"Healthy={(meta_qc['label']==0).sum()}, Periodontitis={(meta_qc['label']==1).sum()}")
     check("Both sequencing runs present", meta_qc["Run_number"].nunique() == 2, f"Run 1 n={(meta_qc['Run_number']==1).sum()}, Run 2 n={(meta_qc['Run_number']==2).sum()} (Fisher p={run_p:.3f})")
 
@@ -130,7 +137,7 @@ def process_and_verify() -> bool:
         "--- Confounder Audit (Reported for Downstream Adjustment) ---",
         f"  Sequencing depth (Healthy vs Perio): median {int(d_healthy.median()):,} vs {int(d_perio.median()):,} (Mann-Whitney p={depth_p:.3f})",
         f"  Smoking x Periodontitis            : Current smokers {int(meta_qc.loc[meta_qc['label']==1, 'smoking_binary'].sum())}/73 Perio vs {int(meta_qc.loc[meta_qc['label']==0, 'smoking_binary'].sum())}/49 Healthy (Fisher p={smoke_p:.4f})",
-        f"  Top 5 most abundant genera         : " + ", ".join(genus_counts.sum(axis=0).nlargest(5).index.tolist()),
+        f"  Top 5 most abundant taxa           : " + ", ".join(genus_counts.sum(axis=0).nlargest(5).index.tolist()),
         "=" * 74,
         "OVERALL STATUS: " + ("ALL GATES PASSED" if all_passed else "FAILED"),
         "=" * 74,
@@ -149,7 +156,8 @@ def process_and_verify() -> bool:
     keep_cols = [c for c in keep_cols if c in meta_qc.columns]
     meta_qc[keep_cols].to_csv(PROC_DIR / "metadata.csv", index=False)
     genus_counts.to_csv(PROC_DIR / "genus_counts.csv")
-    logger.info(f"Saved processed genus counts and metadata to {PROC_DIR}")
+    ranks_df.to_csv(PROC_DIR / "taxa_ranks.csv", index=False)
+    logger.info(f"Saved processed counts, taxa ranks, and metadata to {PROC_DIR}")
     return True
 
 
