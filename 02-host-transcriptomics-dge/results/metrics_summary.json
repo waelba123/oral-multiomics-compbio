@@ -1,45 +1,66 @@
 {
-  "deduplication_audit": {
+  "audit": {
+    "gse10334_n": 247,
+    "gse10334_patients": 90,
     "gse16134_original_n": 310,
-    "duplicates_removed": 244,
+    "gse16134_removed_n": 244,
     "gse16134_unseen_n": 66,
+    "gse16134_unseen_patients": 30,
     "gse16134_unseen_healthy": 6,
     "gse16134_unseen_disease": 60,
+    "shared_patients_after_filter": 0,
     "gse16134_max_r_before": 0.9988245679620038,
     "gse16134_max_r_after": 0.9887388669304897,
     "gse23586_n": 6,
     "gse23586_max_r_vs_train": 0.8884879574971958
   },
+  "cv_patient_leakage": 0,
   "models": {
     "LASSO (L1)": {
-      "cv_roc_auc_mean": 0.9267729267729268,
-      "cv_roc_auc_std": 0.03745754399261651,
-      "holdout_roc_auc": 0.9222222222222223,
-      "holdout_f1": 0.967741935483871,
-      "indep_roc_auc": 0.888888888888889,
-      "indep_accuracy": 0.6666666666666666
+      "cv_roc_auc_mean": 0.9213444734497367,
+      "cv_roc_auc_std": 0.05942765008627575,
+      "holdout_roc_auc": 0.925,
+      "holdout_auc_ci_low": 0.77001301416624,
+      "holdout_auc_ci_high": 1.0,
+      "holdout_balanced_acc": 0.6666666666666666,
+      "holdout_macro_f1": 0.7338709677419355,
+      "holdout_mcc": 0.5590169943749475,
+      "indep_roc_auc": 1.0,
+      "indep_balanced_acc": 1.0
     },
     "XGBoost": {
-      "cv_roc_auc_mean": 0.9153961653961653,
-      "cv_roc_auc_std": 0.0565961408714686,
-      "holdout_roc_auc": 0.9444444444444444,
-      "holdout_f1": 0.96,
-      "indep_roc_auc": 0.888888888888889,
-      "indep_accuracy": 0.8333333333333334
+      "cv_roc_auc_mean": 0.9162044925202821,
+      "cv_roc_auc_std": 0.05713167769314121,
+      "holdout_roc_auc": 0.9944444444444445,
+      "holdout_auc_ci_low": 0.9741195590729226,
+      "holdout_auc_ci_high": 1.0,
+      "holdout_balanced_acc": 0.5833333333333334,
+      "holdout_macro_f1": 0.6228571428571428,
+      "holdout_mcc": 0.3922322702763681,
+      "indep_roc_auc": 1.0,
+      "indep_balanced_acc": 0.8333333333333333
     },
     "PyTorch MLP": {
-      "cv_roc_auc_mean": 0.9271771771771771,
-      "cv_roc_auc_std": 0.036798180912728344,
-      "holdout_roc_auc": 0.8611111111111112,
-      "holdout_f1": 0.9586776859504132,
+      "cv_roc_auc_mean": 0.9074996743417796,
+      "cv_roc_auc_std": 0.061372027357971315,
+      "holdout_roc_auc": 0.8500000000000001,
+      "holdout_auc_ci_low": 0.5350201775625505,
+      "holdout_auc_ci_high": 1.0,
+      "holdout_balanced_acc": 0.8916666666666666,
+      "holdout_macro_f1": 0.8401937046004843,
+      "holdout_mcc": 0.6899837579297766,
       "indep_roc_auc": 1.0,
-      "indep_accuracy": 1.0
+      "indep_balanced_acc": 1.0
     }
   },
-  "null_permutation_100x": {
-    "mean_auc": 0.44658333333333333,
-    "std_auc": 0.1810032292018059
+  "inside_loop_permutation_100x": {
+    "mean_auc": 0.4581111111111112,
+    "std_auc": 0.19360719747359664
   },
-  "n_lasso_genes": 21,
-  "cv_feature_selection": "inside_fold_welch_ttest"
+  "n_lasso_genes": 23,
+  "notes": [
+    "CV uses StratifiedGroupKFold grouped by patient_id with inside-fold patient-blocked OLS DGE.",
+    "GSE16134 holdout excludes all 90 GSE10334 patients by exact Patient ID.",
+    "GSE23586 (n=6) uses transductive per-cohort z-scoring and is exploratory only."
+  ]
 }

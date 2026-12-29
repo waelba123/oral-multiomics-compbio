@@ -1,22 +1,31 @@
-from pathlib import Path
+"""
+Automated NCBI GEO Ingestion, Probe-to-Gene Mapping, and Patient-ID Parsing.
+
+Outputs:
+    - data/processed/{GSE10334,GSE16134,GSE23586}_expression.csv
+    - data/processed/{GSE10334,GSE16134,GSE23586}_metadata.csv (with patient_id & label)
+"""
+
+import re
+import sys
+from typing import Dict, Tuple
+
 import GEOparse
 import numpy as np
 import pandas as pd
 
-BASE_DIR = Path(__file__).resolve().parents[1]
-RAW_DIR = BASE_DIR / "data" / "raw"
-PROC_DIR = BASE_DIR / "data" / "processed"
-RAW_DIR.mkdir(parents=True, exist_ok=True)
-PROC_DIR.mkdir(parents=True, exist_ok=True)
+from config import PROC_DIR, RAW_DIR, setup_logger
+
+logger = setup_logger("fetch_geo")
 
 COHORTS = {
-    "GSE10334": {"expected_n": 247, "role": "Discovery (Train/CV)"},
-    "GSE16134": {"expected_n": 310, "role": "Same-Center Holdout (Pre-Dedup)"},
-    "GSE23586": {"expected_n": 6, "role": "Independent Cross-Lab External Test"},
+    "GSE10334": {"expected_n": 247, "expected_patients": 90, "role": "Discovery (Train/CV)"},
+    "GSE16134": {"expected_n": 310, "expected_patients": 120, "role": "Expanded Cohort (Pre-Dedup)"},
+    "GSE23586": {"expected_n": 6, "expected_patients": 6, "role": "Independent Cross-Lab Test"},
 }
 
 
-def extract_label(gsm):
+def extract_label(gsm) -> int:
     """Map GEO sample metadata to 0 (Healthy) or 1 (Periodontitis)."""
     fields = (
         gsm.metadata.get("characteristics_ch1", [])
@@ -31,12 +40,28 @@ def extract_label(gsm):
     return -1
 
 
-def process_cohort(gse_id):
-    print(f"\nLoading {gse_id} from NCBI GEO / local cache...")
+def extract_patient_id(gsm, gse_id: str, gsm_id: str) -> str:
+    """Extract canonical patient ID (e.g., 'P1') from GEO title/characteristics."""
+    fields = gsm.metadata.get("title", []) + gsm.metadata.get("characteristics_ch1", [])
+    text = " ".join(fields)
+    match = re.search(r"patient\s+(\d+)", text, re.IGNORECASE)
+    if match:
+        return f"P{int(match.group(1))}"
+    return f"{gse_id}_{gsm_id}"
+
+
+def process_cohort(gse_id: str) -> Tuple[pd.DataFrame, pd.DataFrame, str, str]:
+    logger.info(f"Loading {gse_id} from NCBI GEO / local cache...")
     gse = GEOparse.get_GEO(geo=gse_id, destdir=str(RAW_DIR), silent=True)
 
-    labels = {gsm_id: extract_label(gsm) for gsm_id, gsm in gse.gsms.items()}
-    meta = pd.DataFrame({"sample_id": list(labels.keys()), "label": list(labels.values())})
+    rows = []
+    for gsm_id, gsm in gse.gsms.items():
+        rows.append({
+            "sample_id": gsm_id,
+            "patient_id": extract_patient_id(gsm, gse_id, gsm_id),
+            "label": extract_label(gsm),
+        })
+    meta = pd.DataFrame(rows)
 
     expr = gse.pivot_samples("VALUE").apply(pd.to_numeric, errors="coerce")
 
@@ -50,7 +75,7 @@ def process_cohort(gse_id):
     expr["Gene"] = expr.index.map(probe_to_gene)
     gene_expr = expr.groupby("Gene").median()
 
-    # Auto-check if log2 transform is needed (standard NCBI GEO2R rule)
+    # Standard NCBI GEO2R log2 check
     qx = np.nanpercentile(gene_expr.values, [0, 25, 50, 75, 99, 100])
     needs_log = (qx[4] > 100) or (qx[5] - qx[0] > 50 and qx[1] > 0)
     if needs_log:
@@ -63,50 +88,52 @@ def process_cohort(gse_id):
     return gene_expr, meta, gpl.name, scale_note
 
 
-def run_verification(results):
-    print("\n" + "=" * 60)
-    print("           DATA INTEGRITY VERIFICATION REPORT")
-    print("=" * 60)
+def run_verification(results: Dict[str, Tuple[pd.DataFrame, pd.DataFrame, str, str]]):
+    lines = ["", "=" * 68, "           DATA INTEGRITY & PATIENT-ID VERIFICATION REPORT", "=" * 68]
     all_passed = True
 
-    def check(name, condition, detail):
+    def check(name: str, condition: bool, detail: str) -> None:
         nonlocal all_passed
         status = "PASS" if condition else "FAIL"
         if not condition:
             all_passed = False
-        print(f"[{status}] {name:<28} | {detail}")
+        lines.append(f"[{status}] {name:<28} | {detail}")
 
     for gse_id, info in COHORTS.items():
         X, meta, gpl_name, scale_note = results[gse_id]
-        n_samples, n_genes = X.shape
+        n_samples, _ = X.shape
+        n_patients = meta["patient_id"].nunique()
         n_healthy = int((meta["label"] == 0).sum())
         n_disease = int((meta["label"] == 1).sum())
         n_unknown = int((meta["label"] == -1).sum())
         n_missing = int(X.isna().sum().sum() + np.isinf(X.values).sum())
         val_min, val_max = float(X.values.min()), float(X.values.max())
 
-        print(f"\n--- {gse_id} ({info['role']}) ---")
+        lines.append(f"\n--- {gse_id} ({info['role']}) ---")
         check("Platform", gpl_name == "GPL570", f"Found {gpl_name}")
         check("Sample count", n_samples == info["expected_n"], f"{n_samples} (expected {info['expected_n']})")
+        check("Unique patients", n_patients == info["expected_patients"], f"{n_patients} (expected {info['expected_patients']})")
         check("Labels parsed", n_unknown == 0, f"Healthy={n_healthy}, Periodontitis={n_disease}, Unknown={n_unknown}")
         check("No NaN / Inf values", n_missing == 0, f"{n_missing} invalid entries")
         check("Log2 scale range", val_max < 25, f"{scale_note} (min={val_min:.2f}, max={val_max:.2f})")
-        check("Gene count", n_genes > 15000, f"{n_genes} unique genes")
 
-    # Align shared genes across all 3 cohorts
     shared_genes = results["GSE10334"][0].columns
-    all_ids = []
     for gse_id in COHORTS:
         shared_genes = shared_genes.intersection(results[gse_id][0].columns)
-        all_ids.extend(results[gse_id][1]["sample_id"].tolist())
 
-    print("\n--- Cross-Cohort Alignment ---")
-    check("Zero GSM ID overlap", len(all_ids) == len(set(all_ids)), f"{len(all_ids)} total samples, all unique IDs")
+    p_train = set(results["GSE10334"][1]["patient_id"])
+    p_16134 = set(results["GSE16134"][1]["patient_id"])
+    shared_patients = p_train.intersection(p_16134)
+
+    lines.append("\n--- Cross-Cohort Patient & Gene Audit ---")
     check("Shared gene vocabulary", len(shared_genes) > 15000, f"{len(shared_genes)} genes aligned across 3 cohorts")
-
-    print("=" * 60)
-    print("OVERALL STATUS:", "ALL GATES PASSED" if all_passed else "FAILED - DO NOT PROCEED")
-    print("=" * 60)
+    check(
+        "GSE10334/GSE16134 overlap",
+        len(shared_patients) == 90,
+        f"{len(shared_patients)} shared patients detected (will be excluded from holdout)",
+    )
+    lines.extend(["=" * 68, "OVERALL STATUS: " + ("ALL GATES PASSED" if all_passed else "FAILED"), "=" * 68])
+    logger.info("\n".join(lines))
     return all_passed, shared_genes
 
 
@@ -119,4 +146,7 @@ if __name__ == "__main__":
             X, meta, _, _ = results[gse_id]
             X[shared_genes].to_csv(PROC_DIR / f"{gse_id}_expression.csv")
             meta.to_csv(PROC_DIR / f"{gse_id}_metadata.csv", index=False)
-        print(f"\nSaved all 3 aligned cohorts to: {PROC_DIR}")
+        logger.info(f"Saved all 3 aligned cohorts with patient IDs to: {PROC_DIR}")
+    else:
+        logger.error("Data integrity verification failed. Halting pipeline.")
+        sys.exit(1)
