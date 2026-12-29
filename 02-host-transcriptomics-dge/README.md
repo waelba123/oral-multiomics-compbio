@@ -34,7 +34,7 @@ All models were trained strictly on `GSE10334` using inside-fold patient-blocked
 
 | Model | Grouped 5-Fold CV AUC (`GSE10334`, 90 pts) | Holdout AUC [Cluster 95% CI] (`GSE16134`, 30 pts, n=66) | Holdout Healthy / Diseased Hits (t=0.5) | Holdout BalAcc / Macro-F1 / MCC | Exploratory Cross-Lab (`GSE23586`, 3 pts, n=6) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **LASSO (L1, 23 genes)** | `0.921 ± 0.059` | `0.925 [0.75, 1.00]` | `2/6` / `60/60` | `0.67 / 0.73 / 0.56` | `AUC = 1.00 (Bal = 1.00)` |
+| **LASSO (L1)** | `0.921 ± 0.059` | `0.925 [0.75, 1.00]` | `2/6` / `60/60` | `0.67 / 0.73 / 0.56` | `AUC = 1.00 (Bal = 1.00)` |
 | **XGBoost** | `0.916 ± 0.057` | `0.994 [0.96, 1.00]` | `1/6` / `60/60` | `0.58 / 0.62 / 0.39` | `AUC = 1.00 (Bal = 0.83)` |
 | **PyTorch MLP** | `0.907 ± 0.061` | `0.850 [0.53, 1.00]` | `5/6` / `57/60` | `0.89 / 0.84 / 0.69` | `AUC = 1.00 (Bal = 1.00)` |
 
@@ -47,6 +47,7 @@ All models were trained strictly on `GSE10334` using inside-fold patient-blocked
 * **Holdout Imbalance & Sample Size:** After removing all 90 shared patients from `GSE16134`, the remaining 30 unseen patients contribute `60` diseased and only `6` healthy biopsies. Patient-clustered CIs are wide, and performance differences between models are not statistically decisive.
 * **Exploratory Cross-Lab Cohort (`GSE23586`, 3 paired patients, n = 6):** `GSE23586` contains 3 healthy and 3 diseased biopsies from 3 patients (Osaka University) and serves as an exploratory cross-lab check rather than a powered external validation.
 * **Transductive Cross-Lab Scaling:** Per-cohort z-scoring is applied to `GSE23586` to remove inter-lab microarray intensity offsets; this uses the test cohort's own mean and standard deviation and implicitly assumes a comparable class mix.
+* **Iterative Method Refinement:** The preprocessing, patient-blocking, and validation design were revised after inspecting initial holdout results (for example, uncovering hidden patient overlap and calibration issues). As a result, `GSE16134` is no longer a completely untouched, single-shot holdout; evaluating the locked pipeline on a new independent gingival transcriptomics cohort is the strongest next step.
 
 ---
 
