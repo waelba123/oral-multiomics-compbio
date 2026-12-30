@@ -226,15 +226,9 @@ __marimo__/
 **/data/raw/
 **/data/processed/
 
+# Ignore virtual environments (including .venv_test)
+.venv*/
 
-# Ignore virtual environment and large data matrices
-.venv/
-**/data/raw/
-**/data/processed/
-
-# Ignore Python bytecode cache
-__pycache__/
-*.pyc
-
-# Ignore local runtime logs
-*.log
+# Ignore OS & editor metadata
+.DS_Store
+Thumbs.db
